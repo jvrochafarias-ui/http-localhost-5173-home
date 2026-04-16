@@ -1,0 +1,467 @@
+begin;
+
+-- =========================================================
+-- TIPOS ENUM
+-- =========================================================
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'status_patio_enum') then
+    create type status_patio_enum as enum ('ATIVO', 'INATIVO', 'SUSPENSO');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'status_ocorrencia_enum') then
+    create type status_ocorrencia_enum as enum ('ABERTA', 'EM_PROCESSAMENTO', 'FINALIZADA', 'CANCELADA');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'situacao_tentativa_enum') then
+    create type situacao_tentativa_enum as enum (
+      'PENDENTE',
+      'ACEITO',
+      'RECUSADO',
+      'NAO_ATENDIDO',
+      'EXPIRADO',
+      'CANCELADO'
+    );
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'criterio_acionamento_enum') then
+    create type criterio_acionamento_enum as enum ('CONVENIO', 'ACT', 'RAIO');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'origem_ocorrencia_enum') then
+    create type origem_ocorrencia_enum as enum ('COPOM', 'MANUAL', 'INTEGRACAO');
+  end if;
+
+  if not exists (select 1 from pg_type where typname = 'tipo_veiculo_enum') then
+    create type tipo_veiculo_enum as enum ('AUTOMOVEL', 'MOTOCICLETA', 'PESADO', 'OUTRO');
+  end if;
+end $$;
+
+-- =========================================================
+-- FUNÇÃO GENÉRICA PARA updated_at
+-- =========================================================
+create or replace function set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+-- =========================================================
+-- TABELAS DE SEGURANÇA E ACESSO
+-- =========================================================
+create table if not exists tipos_usuario (
+  id bigint generated always as identity primary key,
+  nome text not null unique,
+  descricao text,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists permissoes (
+  id bigint generated always as identity primary key,
+  codigo text not null unique,
+  descricao text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists tipos_usuario_permissoes (
+  id_tipo_usuario bigint not null references tipos_usuario(id) on delete cascade,
+  id_permissao bigint not null references permissoes(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (id_tipo_usuario, id_permissao)
+);
+
+create table if not exists usuarios (
+  id bigint generated always as identity primary key,
+  nome_usuario text not null,
+  matricula text not null unique,
+  password_hash text not null,
+  id_tipo_usuario bigint not null references tipos_usuario(id) on delete restrict,
+  ativo boolean not null default true,
+  ultimo_login timestamptz,
+  tentativas_login integer not null default 0 check (tentativas_login >= 0),
+  bloqueado_ate timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- =========================================================
+-- ESTRUTURA TERRITORIAL
+-- =========================================================
+create table if not exists batalhoes (
+  id bigint generated always as identity primary key,
+  nome_batalhao text not null,
+  sigla text unique,
+  contato_batalhao text,
+  comando text,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists municipios (
+  id bigint generated always as identity primary key,
+  nome_municipio text not null,
+  uf char(2) not null,
+  codigo_ibge text unique,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint uq_municipio_nome_uf unique (nome_municipio, uf)
+);
+
+create table if not exists enderecos (
+  id bigint generated always as identity primary key,
+  logradouro text not null,
+  numero text,
+  complemento text,
+  bairro text,
+  cep text,
+  id_municipio bigint not null references municipios(id) on delete restrict,
+  latitude numeric(9,6),
+  longitude numeric(9,6),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_endereco_latitude
+    check (latitude is null or (latitude >= -90 and latitude <= 90)),
+  constraint chk_endereco_longitude
+    check (longitude is null or (longitude >= -180 and longitude <= 180)),
+  constraint chk_endereco_cep
+    check (cep is null or cep ~ '^[0-9]{8}$')
+);
+
+alter table batalhoes
+  add column if not exists id_endereco bigint unique references enderecos(id) on delete set null;
+
+create table if not exists municipio_batalhao (
+  id bigint generated always as identity primary key,
+  id_municipio bigint not null references municipios(id) on delete cascade,
+  id_batalhao bigint not null references batalhoes(id) on delete cascade,
+  data_inicio date not null default current_date,
+  data_fim date,
+  ativo boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_municipio_batalhao_datas
+    check (data_fim is null or data_fim >= data_inicio)
+);
+
+create unique index if not exists ux_municipio_batalhao_ativo
+on municipio_batalhao (id_municipio, id_batalhao, data_inicio);
+
+-- =========================================================
+-- PÁTIOS
+-- =========================================================
+create table if not exists patios (
+  id bigint generated always as identity primary key,
+  nome_patio text not null,
+  cnpj text not null unique,
+  contato_primario text,
+  contato_secundario text,
+  email text,
+  status status_patio_enum not null default 'ATIVO',
+  aceita_acionamento_automatico boolean not null default true,
+  capacidade_maxima integer check (capacidade_maxima is null or capacidade_maxima >= 0),
+  observacao text,
+  id_endereco bigint not null unique references enderecos(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_patio_cnpj
+    check (cnpj ~ '^[0-9]{14}$')
+);
+
+create table if not exists patio_tipos_veiculo (
+  id bigint generated always as identity primary key,
+  id_patio bigint not null references patios(id) on delete cascade,
+  tipo_veiculo tipo_veiculo_enum not null,
+  created_at timestamptz not null default now(),
+  constraint uq_patio_tipo_veiculo unique (id_patio, tipo_veiculo)
+);
+
+create table if not exists historico_status_patios (
+  id bigint generated always as identity primary key,
+  id_patio bigint not null references patios(id) on delete cascade,
+  status_anterior status_patio_enum,
+  status_novo status_patio_enum not null,
+  motivo text,
+  alterado_por bigint references usuarios(id) on delete set null,
+  alterado_em timestamptz not null default now()
+);
+
+-- =========================================================
+-- REGRAS TERRITORIAIS
+-- =========================================================
+create table if not exists convenios (
+  id bigint generated always as identity primary key,
+  id_patio bigint not null references patios(id) on delete cascade,
+  id_municipio bigint not null references municipios(id) on delete restrict,
+  numero_convenio text,
+  data_inicio date not null,
+  data_fim date,
+  ativo boolean not null default true,
+  prioridade integer not null default 1 check (prioridade > 0),
+  observacao text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_convenio_datas
+    check (data_fim is null or data_fim >= data_inicio)
+);
+
+create index if not exists ix_convenios_municipio on convenios(id_municipio);
+create index if not exists ix_convenios_patio on convenios(id_patio);
+
+create table if not exists acordos_cooperacao_tecnica (
+  id bigint generated always as identity primary key,
+  id_municipio_origem bigint not null references municipios(id) on delete restrict,
+  id_municipio_destino bigint not null references municipios(id) on delete restrict,
+  numero_instrumento text,
+  data_inicio date not null,
+  data_fim date,
+  ativo boolean not null default true,
+  observacao text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_act_municipios_diferentes
+    check (id_municipio_origem <> id_municipio_destino),
+  constraint chk_act_datas
+    check (data_fim is null or data_fim >= data_inicio)
+);
+
+create index if not exists ix_act_origem on acordos_cooperacao_tecnica(id_municipio_origem);
+create index if not exists ix_act_destino on acordos_cooperacao_tecnica(id_municipio_destino);
+
+-- =========================================================
+-- OCORRÊNCIAS
+-- =========================================================
+create table if not exists ocorrencias (
+  id bigint generated always as identity primary key,
+  numero_ocorrencia text not null unique,
+  origem origem_ocorrencia_enum not null default 'COPOM',
+  data_hora_ocorrencia timestamptz not null,
+  id_municipio_ocorrencia bigint not null references municipios(id) on delete restrict,
+  id_batalhao_responsavel bigint references batalhoes(id) on delete set null,
+  id_endereco bigint references enderecos(id) on delete set null,
+  latitude numeric(9,6),
+  longitude numeric(9,6),
+  descricao text,
+  status status_ocorrencia_enum not null default 'ABERTA',
+  criada_por bigint references usuarios(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint chk_ocorrencia_latitude
+    check (latitude is null or (latitude >= -90 and latitude <= 90)),
+  constraint chk_ocorrencia_longitude
+    check (longitude is null or (longitude >= -180 and longitude <= 180))
+);
+
+create index if not exists ix_ocorrencias_municipio on ocorrencias(id_municipio_ocorrencia);
+create index if not exists ix_ocorrencias_batalhao on ocorrencias(id_batalhao_responsavel);
+create index if not exists ix_ocorrencias_data_hora on ocorrencias(data_hora_ocorrencia);
+
+-- =========================================================
+-- TENTATIVAS DE ACIONAMENTO
+-- =========================================================
+create table if not exists acionamento_tentativas (
+  id bigint generated always as identity primary key,
+  id_ocorrencia bigint not null references ocorrencias(id) on delete cascade,
+  id_patio bigint not null references patios(id) on delete restrict,
+  ordem_tentativa integer not null check (ordem_tentativa > 0),
+  criterio_aplicado criterio_acionamento_enum not null,
+  distancia_km numeric(10,3),
+  data_hora_envio timestamptz not null default now(),
+  data_hora_resposta timestamptz,
+  situacao situacao_tentativa_enum not null default 'PENDENTE',
+  motivo_recusa text,
+  resposta_observacao text,
+  id_usuario_responsavel bigint references usuarios(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint uq_tentativa_ocorrencia_ordem unique (id_ocorrencia, ordem_tentativa)
+);
+
+create index if not exists ix_acionamento_tentativas_ocorrencia on acionamento_tentativas(id_ocorrencia);
+create index if not exists ix_acionamento_tentativas_patio on acionamento_tentativas(id_patio);
+create index if not exists ix_acionamento_tentativas_situacao on acionamento_tentativas(situacao);
+create index if not exists ix_acionamento_tentativas_criterio on acionamento_tentativas(criterio_aplicado);
+
+-- =========================================================
+-- AUDITORIA SIMPLES
+-- =========================================================
+create table if not exists auditoria_eventos (
+  id bigint generated always as identity primary key,
+  entidade text not null,
+  id_registro bigint,
+  acao text not null,
+  descricao text,
+  dados_antes jsonb,
+  dados_depois jsonb,
+  realizado_por bigint references usuarios(id) on delete set null,
+  realizado_em timestamptz not null default now()
+);
+
+create index if not exists ix_auditoria_eventos_entidade on auditoria_eventos(entidade);
+create index if not exists ix_auditoria_eventos_registro on auditoria_eventos(id_registro);
+
+-- =========================================================
+-- TRIGGERS updated_at
+-- =========================================================
+drop trigger if exists trg_set_updated_at_tipos_usuario on tipos_usuario;
+create trigger trg_set_updated_at_tipos_usuario
+before update on tipos_usuario
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_permissoes on permissoes;
+create trigger trg_set_updated_at_permissoes
+before update on permissoes
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_usuarios on usuarios;
+create trigger trg_set_updated_at_usuarios
+before update on usuarios
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_batalhoes on batalhoes;
+create trigger trg_set_updated_at_batalhoes
+before update on batalhoes
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_municipios on municipios;
+create trigger trg_set_updated_at_municipios
+before update on municipios
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_enderecos on enderecos;
+create trigger trg_set_updated_at_enderecos
+before update on enderecos
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_municipio_batalhao on municipio_batalhao;
+create trigger trg_set_updated_at_municipio_batalhao
+before update on municipio_batalhao
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_patios on patios;
+create trigger trg_set_updated_at_patios
+before update on patios
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_convenios on convenios;
+create trigger trg_set_updated_at_convenios
+before update on convenios
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_act on acordos_cooperacao_tecnica;
+create trigger trg_set_updated_at_act
+before update on acordos_cooperacao_tecnica
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_ocorrencias on ocorrencias;
+create trigger trg_set_updated_at_ocorrencias
+before update on ocorrencias
+for each row execute function set_updated_at();
+
+drop trigger if exists trg_set_updated_at_acionamento_tentativas on acionamento_tentativas;
+create trigger trg_set_updated_at_acionamento_tentativas
+before update on acionamento_tentativas
+for each row execute function set_updated_at();
+
+-- =========================================================
+-- FUNÇÃO DE DISTÂNCIA (HAVERSINE)
+-- =========================================================
+create or replace function haversine_km(
+  lat1 numeric,
+  lon1 numeric,
+  lat2 numeric,
+  lon2 numeric
+)
+returns numeric
+language sql
+immutable
+as $$
+  select round(
+    (
+      6371 * acos(
+        least(
+          1,
+          greatest(
+            -1,
+            cos(radians(lat1::double precision))
+            * cos(radians(lat2::double precision))
+            * cos(radians((lon2 - lon1)::double precision))
+            + sin(radians(lat1::double precision))
+            * sin(radians(lat2::double precision))
+          )
+        )
+      )
+    )::numeric
+  , 3);
+$$;
+
+-- =========================================================
+-- VIEW DE ESTATÍSTICAS OPERACIONAIS DOS PÁTIOS
+-- =========================================================
+create or replace view vw_estatisticas_patios as
+select
+  p.id as id_patio,
+  p.nome_patio,
+  p.status,
+  count(t.id) as total_acionamentos,
+  count(*) filter (where t.situacao = 'ACEITO') as total_aceitos,
+  count(*) filter (where t.situacao = 'RECUSADO') as total_recusados,
+  count(*) filter (where t.situacao = 'NAO_ATENDIDO') as total_nao_atendidos,
+  max(t.data_hora_envio) as ultimo_acionamento,
+  max(t.data_hora_envio) filter (where t.situacao = 'ACEITO') as ultimo_acionamento_aceito
+from patios p
+left join acionamento_tentativas t
+  on t.id_patio = p.id
+group by p.id, p.nome_patio, p.status;
+
+-- =========================================================
+-- FUNÇÃO: LISTAR PÁTIOS ATIVOS POR RAIO
+-- =========================================================
+create or replace function fn_patios_por_raio(
+  p_latitude numeric,
+  p_longitude numeric,
+  p_raio_km numeric,
+  p_limite integer default 10
+)
+returns table (
+  id_patio bigint,
+  nome_patio text,
+  distancia_km numeric
+)
+language sql
+stable
+as $$
+  select
+    p.id,
+    p.nome_patio,
+    haversine_km(
+      p_latitude,
+      p_longitude,
+      e.latitude,
+      e.longitude
+    ) as distancia_km
+  from patios p
+  join enderecos e
+    on e.id = p.id_endereco
+  where p.status = 'ATIVO'
+    and e.latitude is not null
+    and e.longitude is not null
+    and haversine_km(
+      p_latitude,
+      p_longitude,
+      e.latitude,
+      e.longitude
+    ) <= p_raio_km
+  order by distancia_km asc, p.id asc
+  limit p_limite;
+$$;
+
+commit;

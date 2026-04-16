@@ -1,0 +1,49 @@
+import { Body, Controller, Get, Post } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { CadastrosService } from './cadastros.service';
+import { GeocodeEnderecosDto } from './dto/geocode-enderecos.dto';
+
+@ApiTags('cadastros')
+@Controller('cadastros')
+export class CadastrosController {
+  constructor(private readonly cadastrosService: CadastrosService) {}
+
+  @Get('municipios')
+  @ApiOkResponse({ description: 'Lista municipios.' })
+  municipios() {
+    return this.cadastrosService.municipios();
+  }
+
+  @Get('batalhoes')
+  @ApiOkResponse({ description: 'Lista batalhoes.' })
+  batalhoes() {
+    return this.cadastrosService.batalhoes();
+  }
+
+  @Get('patios')
+  @ApiOkResponse({ description: 'Lista patios.' })
+  patios() {
+    return this.cadastrosService.patios();
+  }
+
+  @Get('convenios')
+  @ApiOkResponse({ description: 'Lista convenios.' })
+  convenios() {
+    return this.cadastrosService.convenios();
+  }
+
+  @Get('act')
+  @ApiOkResponse({ description: 'Lista acordos de cooperacao tecnica.' })
+  acts() {
+    return this.cadastrosService.acts();
+  }
+
+  @Post('enderecos/geocodificar')
+  @ApiOkResponse({
+    description:
+      'Atualiza latitude e longitude dos enderecos usando geocodificacao externa.',
+  })
+  geocodeEnderecos(@Body() dto: GeocodeEnderecosDto) {
+    return this.cadastrosService.geocodeEnderecos(dto);
+  }
+}

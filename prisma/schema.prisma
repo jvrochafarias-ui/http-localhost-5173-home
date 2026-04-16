@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum StatusPatio {
+  ATIVO
+  INATIVO
+  SUSPENSO
+
+  @@map("status_patio_enum")
+}
+
+enum StatusOcorrencia {
+  ABERTA
+  EM_PROCESSAMENTO
+  FINALIZADA
+  CANCELADA
+
+  @@map("status_ocorrencia_enum")
+}
+
+enum SituacaoTentativa {
+  PENDENTE
+  ACEITO
+  RECUSADO
+  NAO_ATENDIDO
+  EXPIRADO
+  CANCELADO
+
+  @@map("situacao_tentativa_enum")
+}
+
+enum CriterioAcionamento {
+  CONVENIO
+  ACT
+  RAIO
+
+  @@map("criterio_acionamento_enum")
+}
+
+enum OrigemOcorrencia {
+  COPOM
+  MANUAL
+  INTEGRACAO
+
+  @@map("origem_ocorrencia_enum")
+}
+
+enum TipoVeiculo {
+  AUTOMOVEL
+  MOTOCICLETA
+  PESADO
+  OUTRO
+
+  @@map("tipo_veiculo_enum")
+}
+
+model TipoUsuario {
+  id          BigInt                  @id @default(autoincrement())
+  nome        String                  @unique
+  descricao   String?
+  ativo       Boolean                 @default(true)
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  permissoes  TipoUsuarioPermissao[]
+  usuarios    Usuario[]
+
+  @@map("tipos_usuario")
+}
+
+model Permissao {
+  id           BigInt                  @id @default(autoincrement())
+  codigo       String                  @unique
+  descricao    String?
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tiposUsuario TipoUsuarioPermissao[]
+
+  @@map("permissoes")
+}
+
+model TipoUsuarioPermissao {
+  idTipoUsuario BigInt      @map("id_tipo_usuario")
+  idPermissao    BigInt      @map("id_permissao")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  tipoUsuario    TipoUsuario @relation(fields: [idTipoUsuario], references: [id], onDelete: Cascade)
+  permissao      Permissao   @relation(fields: [idPermissao], references: [id], onDelete: Cascade)
+
+  @@id([idTipoUsuario, idPermissao])
+  @@map("tipos_usuario_permissoes")
+}
+
+model Usuario {
+  id                        BigInt                  @id @default(autoincrement())
+  nomeUsuario               String                  @map("nome_usuario")
+  matricula                 String                  @unique
+  passwordHash              String                  @map("password_hash")
+  idTipoUsuario             BigInt                  @map("id_tipo_usuario")
+  ativo                     Boolean                 @default(true)
+  ultimoLogin               DateTime?               @map("ultimo_login") @db.Timestamptz(6)
+  tentativasLogin           Int                     @default(0) @map("tentativas_login")
+  bloqueadoAte              DateTime?               @map("bloqueado_ate") @db.Timestamptz(6)
+  createdAt                 DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tipoUsuario               TipoUsuario             @relation(fields: [idTipoUsuario], references: [id], onDelete: Restrict)
+  historicoStatusPatios     HistoricoStatusPatio[]
+  ocorrenciasCriadas        Ocorrencia[]            @relation("OcorrenciaCriadaPor")
+  acionamentoTentativas     AcionamentoTentativa[]
+  auditoriaEventosRealizados AuditoriaEvento[]
+
+  @@map("usuarios")
+}
+
+model Batalhao {
+  id                     BigInt                @id @default(autoincrement())
+  nomeBatalhao           String                @map("nome_batalhao")
+  sigla                  String?               @unique
+  contatoBatalhao        String?               @map("contato_batalhao")
+  comando                String?
+  ativo                  Boolean               @default(true)
+  idEndereco             BigInt?               @unique @map("id_endereco")
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  endereco               Endereco?             @relation(fields: [idEndereco], references: [id], onDelete: SetNull)
+  municipioBatalhoes     MunicipioBatalhao[]
+  ocorrenciasResponsavel Ocorrencia[]
+
+  @@map("batalhoes")
+}
+
+model Municipio {
+  id                    BigInt                     @id @default(autoincrement())
+  nomeMunicipio         String                     @map("nome_municipio")
+  uf                    String                     @db.Char(2)
+  codigoIbge            String?                    @unique @map("codigo_ibge")
+  ativo                 Boolean                    @default(true)
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  enderecos             Endereco[]
+  municipioBatalhoes    MunicipioBatalhao[]
+  convenios             Convenio[]
+  actsOrigem            AcordoCooperacaoTecnica[]  @relation("ActMunicipioOrigem")
+  actsDestino           AcordoCooperacaoTecnica[]  @relation("ActMunicipioDestino")
+  ocorrencias           Ocorrencia[]
+
+  @@unique([nomeMunicipio, uf], map: "uq_municipio_nome_uf")
+  @@map("municipios")
+}
+
+model Endereco {
+  id          BigInt       @id @default(autoincrement())
+  logradouro  String
+  numero      String?
+  complemento String?
+  bairro      String?
+  cep         String?
+  idMunicipio BigInt       @map("id_municipio")
+  latitude    Decimal?     @db.Decimal(9, 6)
+  longitude   Decimal?     @db.Decimal(9, 6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  municipio   Municipio    @relation(fields: [idMunicipio], references: [id], onDelete: Restrict)
+  batalhao    Batalhao?
+  patio       Patio?
+  ocorrencias Ocorrencia[]
+
+  @@map("enderecos")
+}
+
+model MunicipioBatalhao {
+  id          BigInt    @id @default(autoincrement())
+  idMunicipio BigInt    @map("id_municipio")
+  idBatalhao  BigInt    @map("id_batalhao")
+  dataInicio  DateTime  @default(now()) @map("data_inicio") @db.Date
+  dataFim     DateTime? @map("data_fim") @db.Date
+  ativo       Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  municipio   Municipio @relation(fields: [idMunicipio], references: [id], onDelete: Cascade)
+  batalhao    Batalhao  @relation(fields: [idBatalhao], references: [id], onDelete: Cascade)
+
+  @@unique([idMunicipio, idBatalhao, dataInicio], map: "ux_municipio_batalhao_ativo")
+  @@map("municipio_batalhao")
+}
+
+model Patio {
+  id                          BigInt                   @id @default(autoincrement())
+  nomePatio                   String                   @map("nome_patio")
+  cnpj                        String                   @unique
+  contatoPrimario             String?                  @map("contato_primario")
+  contatoSecundario           String?                  @map("contato_secundario")
+  email                       String?
+  status                      StatusPatio              @default(ATIVO)
+  aceitaAcionamentoAutomatico Boolean                  @default(true) @map("aceita_acionamento_automatico")
+  capacidadeMaxima            Int?                     @map("capacidade_maxima")
+  observacao                  String?
+  idEndereco                  BigInt                   @unique @map("id_endereco")
+  createdAt                   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  endereco                    Endereco                 @relation(fields: [idEndereco], references: [id], onDelete: Restrict)
+  tiposVeiculo                PatioTipoVeiculo[]
+  historicoStatus             HistoricoStatusPatio[]
+  convenios                   Convenio[]
+  acionamentoTentativas       AcionamentoTentativa[]
+
+  @@map("patios")
+}
+
+model PatioTipoVeiculo {
+  id          BigInt      @id @default(autoincrement())
+  idPatio     BigInt      @map("id_patio")
+  tipoVeiculo TipoVeiculo @map("tipo_veiculo")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  patio       Patio       @relation(fields: [idPatio], references: [id], onDelete: Cascade)
+
+  @@unique([idPatio, tipoVeiculo], map: "uq_patio_tipo_veiculo")
+  @@map("patio_tipos_veiculo")
+}
+
+model HistoricoStatusPatio {
+  id             BigInt       @id @default(autoincrement())
+  idPatio        BigInt       @map("id_patio")
+  statusAnterior StatusPatio? @map("status_anterior")
+  statusNovo     StatusPatio  @map("status_novo")
+  motivo         String?
+  alteradoPor    BigInt?      @map("alterado_por")
+  alteradoEm     DateTime     @default(now()) @map("alterado_em") @db.Timestamptz(6)
+  patio          Patio        @relation(fields: [idPatio], references: [id], onDelete: Cascade)
+  usuario        Usuario?     @relation(fields: [alteradoPor], references: [id], onDelete: SetNull)
+
+  @@map("historico_status_patios")
+}
+
+model Convenio {
+  id             BigInt     @id @default(autoincrement())
+  idPatio        BigInt     @map("id_patio")
+  idMunicipio    BigInt     @map("id_municipio")
+  numeroConvenio String?    @map("numero_convenio")
+  dataInicio     DateTime   @map("data_inicio") @db.Date
+  dataFim        DateTime?  @map("data_fim") @db.Date
+  ativo          Boolean    @default(true)
+  prioridade     Int        @default(1)
+  observacao     String?
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  patio          Patio      @relation(fields: [idPatio], references: [id], onDelete: Cascade)
+  municipio      Municipio @relation(fields: [idMunicipio], references: [id], onDelete: Restrict)
+
+  @@index([idMunicipio], map: "ix_convenios_municipio")
+  @@index([idPatio], map: "ix_convenios_patio")
+  @@map("convenios")
+}
+
+model AcordoCooperacaoTecnica {
+  id                  BigInt    @id @default(autoincrement())
+  idMunicipioOrigem   BigInt    @map("id_municipio_origem")
+  idMunicipioDestino  BigInt    @map("id_municipio_destino")
+  numeroInstrumento   String?   @map("numero_instrumento")
+  dataInicio          DateTime  @map("data_inicio") @db.Date
+  dataFim             DateTime? @map("data_fim") @db.Date
+  ativo               Boolean   @default(true)
+  observacao          String?
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  municipioOrigem     Municipio @relation("ActMunicipioOrigem", fields: [idMunicipioOrigem], references: [id], onDelete: Restrict)
+  municipioDestino    Municipio @relation("ActMunicipioDestino", fields: [idMunicipioDestino], references: [id], onDelete: Restrict)
+
+  @@index([idMunicipioOrigem], map: "ix_act_origem")
+  @@index([idMunicipioDestino], map: "ix_act_destino")
+  @@map("acordos_cooperacao_tecnica")
+}
+
+model Ocorrencia {
+  id                    BigInt                   @id @default(autoincrement())
+  numeroOcorrencia      String                   @unique @map("numero_ocorrencia")
+  origem                OrigemOcorrencia         @default(COPOM)
+  dataHoraOcorrencia    DateTime                 @map("data_hora_ocorrencia") @db.Timestamptz(6)
+  idMunicipioOcorrencia BigInt                   @map("id_municipio_ocorrencia")
+  idBatalhaoResponsavel BigInt?                  @map("id_batalhao_responsavel")
+  idEndereco            BigInt?                  @map("id_endereco")
+  latitude              Decimal?                 @db.Decimal(9, 6)
+  longitude             Decimal?                 @db.Decimal(9, 6)
+  descricao             String?
+  status                StatusOcorrencia         @default(ABERTA)
+  criadaPor             BigInt?                  @map("criada_por")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  municipio             Municipio                @relation(fields: [idMunicipioOcorrencia], references: [id], onDelete: Restrict)
+  batalhaoResponsavel   Batalhao?                @relation(fields: [idBatalhaoResponsavel], references: [id], onDelete: SetNull)
+  endereco              Endereco?                @relation(fields: [idEndereco], references: [id], onDelete: SetNull)
+  usuarioCriador        Usuario?                 @relation("OcorrenciaCriadaPor", fields: [criadaPor], references: [id], onDelete: SetNull)
+  acionamentoTentativas AcionamentoTentativa[]
+
+  @@index([idMunicipioOcorrencia], map: "ix_ocorrencias_municipio")
+  @@index([idBatalhaoResponsavel], map: "ix_ocorrencias_batalhao")
+  @@index([dataHoraOcorrencia], map: "ix_ocorrencias_data_hora")
+  @@map("ocorrencias")
+}
+
+model AcionamentoTentativa {
+  id                   BigInt               @id @default(autoincrement())
+  idOcorrencia         BigInt               @map("id_ocorrencia")
+  idPatio              BigInt               @map("id_patio")
+  ordemTentativa       Int                  @map("ordem_tentativa")
+  criterioAplicado     CriterioAcionamento  @map("criterio_aplicado")
+  distanciaKm          Decimal?             @map("distancia_km") @db.Decimal(10, 3)
+  dataHoraEnvio        DateTime             @default(now()) @map("data_hora_envio") @db.Timestamptz(6)
+  dataHoraResposta     DateTime?            @map("data_hora_resposta") @db.Timestamptz(6)
+  situacao             SituacaoTentativa    @default(PENDENTE)
+  motivoRecusa         String?              @map("motivo_recusa")
+  respostaObservacao   String?              @map("resposta_observacao")
+  idUsuarioResponsavel BigInt?              @map("id_usuario_responsavel")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ocorrencia           Ocorrencia           @relation(fields: [idOcorrencia], references: [id], onDelete: Cascade)
+  patio                Patio                @relation(fields: [idPatio], references: [id], onDelete: Restrict)
+  usuarioResponsavel   Usuario?             @relation(fields: [idUsuarioResponsavel], references: [id], onDelete: SetNull)
+
+  @@unique([idOcorrencia, ordemTentativa], map: "uq_tentativa_ocorrencia_ordem")
+  @@index([idOcorrencia], map: "ix_acionamento_tentativas_ocorrencia")
+  @@index([idPatio], map: "ix_acionamento_tentativas_patio")
+  @@index([situacao], map: "ix_acionamento_tentativas_situacao")
+  @@index([criterioAplicado], map: "ix_acionamento_tentativas_criterio")
+  @@map("acionamento_tentativas")
+}
+
+model AuditoriaEvento {
+  id             BigInt    @id @default(autoincrement())
+  entidade       String
+  idRegistro     BigInt?   @map("id_registro")
+  acao           String
+  descricao      String?
+  dadosAntes     Json?     @map("dados_antes")
+  dadosDepois    Json?     @map("dados_depois")
+  realizadoPor   BigInt?   @map("realizado_por")
+  realizadoEm    DateTime  @default(now()) @map("realizado_em") @db.Timestamptz(6)
+  usuario        Usuario?  @relation(fields: [realizadoPor], references: [id], onDelete: SetNull)
+
+  @@index([entidade], map: "ix_auditoria_eventos_entidade")
+  @@index([idRegistro], map: "ix_auditoria_eventos_registro")
+  @@map("auditoria_eventos")
+}
