@@ -48,13 +48,13 @@ export class CadastrosService {
   }
 
   async batalhoes() {
-    return this.list('batalhoes', 'id,nome_batalhao,sigla,ativo');
+    return this.list('batalhoes', 'id,nome_batalhao,ativo');
   }
 
   async patios() {
     return this.list(
       'patios',
-      'id,nome_patio,cnpj,status,aceita_acionamento_automatico,capacidade_maxima,id_endereco',
+      'id,nome_patio,cnpj,status,aceita_acionamento_automatico,id_endereco',
     );
   }
 

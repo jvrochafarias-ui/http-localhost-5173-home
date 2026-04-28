@@ -137,7 +137,7 @@ export class OcorrenciasService {
   async findAll() {
     const { data, error } = await this.supabase
       .from('ocorrencias')
-      .select('*,municipios(nome_municipio,uf),batalhoes(nome_batalhao,sigla)')
+      .select('*,municipios(nome_municipio,uf),batalhoes(nome_batalhao)')
       .order('data_hora_ocorrencia', { ascending: false })
       .limit(50);
 
@@ -152,7 +152,7 @@ export class OcorrenciasService {
     const { data, error } = await this.supabase
       .from('ocorrencias')
       .select(
-        '*,municipios(nome_municipio,uf),batalhoes(nome_batalhao,sigla),enderecos(*)',
+        '*,municipios(nome_municipio,uf),batalhoes(nome_batalhao),enderecos(*)',
       )
       .eq('id', id)
       .maybeSingle();
