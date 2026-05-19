@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../../infra/supabase/supabase.service';
 import { throwSupabaseError } from '../../common/supabase-error.util';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -13,6 +13,8 @@ export class OcorrenciasService {
   ) {}
 
   async create(dto: CreateOcorrenciaDto, userId?: number) {
+    await this.assertMunicipioExists(dto.idMunicipioOcorrencia);
+
     const createdEndereco = await this.createEnderecoIfNeeded(dto);
     const idEndereco = dto.idEndereco ?? createdEndereco?.id ?? null;
     const latitude = dto.latitude ?? createdEndereco?.latitude ?? null;
@@ -58,6 +60,11 @@ export class OcorrenciasService {
 
   async update(id: number, dto: UpdateOcorrenciaDto, userId?: number) {
     const before = await this.findOne(id);
+
+    if (dto.idMunicipioOcorrencia !== undefined) {
+      await this.assertMunicipioExists(dto.idMunicipioOcorrencia);
+    }
+
     const enderecoId = await this.upsertEnderecoForUpdate(dto, before);
 
     const payload = {
@@ -173,14 +180,18 @@ export class OcorrenciasService {
       return dto.idEndereco;
     }
 
+    const municipioId =
+      dto.idMunicipioOcorrencia ?? Number(before.id_municipio_ocorrencia);
+
+    await this.assertMunicipioExists(municipioId);
+
     const payload = {
       logradouro: dto.endereco.logradouro,
       numero: dto.endereco.numero ?? null,
       complemento: dto.endereco.complemento ?? null,
       bairro: dto.endereco.bairro ?? null,
       cep: dto.endereco.cep?.replace(/\D/g, '') || null,
-      id_municipio:
-        dto.idMunicipioOcorrencia ?? Number(before.id_municipio_ocorrencia),
+      id_municipio: municipioId,
       latitude: dto.latitude ?? null,
       longitude: dto.longitude ?? null,
       updated_at: new Date().toISOString(),
@@ -215,5 +226,25 @@ export class OcorrenciasService {
     }
 
     return Number(data.id);
+  }
+
+  private async assertMunicipioExists(municipioId: number) {
+    if (!Number.isInteger(municipioId) || municipioId <= 0) {
+      throw new BadRequestException('Municipio da ocorrencia invalido.');
+    }
+
+    const { data, error } = await this.supabase
+      .from('municipios')
+      .select('id')
+      .eq('id', municipioId)
+      .maybeSingle();
+
+    if (error) {
+      throwSupabaseError(error, 'Erro ao validar municipio da ocorrencia.');
+    }
+
+    if (!data) {
+      throw new BadRequestException('Municipio da ocorrencia nao encontrado.');
+    }
   }
 }

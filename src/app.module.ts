@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { AppController } from './app.controller';
+import { PrismaModule } from './infra/database/prisma.module';
 import { SupabaseModule } from './infra/supabase/supabase.module';
 import { AcionamentosModule } from './modules/acionamentos/acionamentos.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -21,6 +22,7 @@ import { RelatoriosModule } from './modules/relatorios/relatorios.module';
       rootPath: join(process.cwd(), 'frontend', 'dist'),
       exclude: ['/api*', '/docs*'],
     }),
+    PrismaModule,
     SupabaseModule,
     AuthModule,
     CadastrosModule,

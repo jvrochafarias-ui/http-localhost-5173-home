@@ -1,7 +1,10 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CadastrosService } from './cadastros.service';
+import { RequireRoles } from '../../common/auth/roles.decorator';
 import { GeocodeEnderecosDto } from './dto/geocode-enderecos.dto';
+import { ResolveMunicipioDto } from './dto/resolve-municipio.dto';
+import { Query } from '@nestjs/common';
 
 @ApiTags('cadastros')
 @Controller('cadastros')
@@ -12,6 +15,14 @@ export class CadastrosController {
   @ApiOkResponse({ description: 'Lista municipios.' })
   municipios() {
     return this.cadastrosService.municipios();
+  }
+
+  @Get('enderecos/resolver-municipio')
+  @ApiOkResponse({
+    description: 'Resolve o municipio a partir de um endereco ja cadastrado.',
+  })
+  resolverMunicipio(@Query() query: ResolveMunicipioDto) {
+    return this.cadastrosService.resolverMunicipioPorEndereco(query);
   }
 
   @Get('batalhoes')
@@ -39,6 +50,7 @@ export class CadastrosController {
   }
 
   @Post('enderecos/geocodificar')
+  @RequireRoles('admin')
   @ApiOkResponse({
     description:
       'Atualiza latitude e longitude dos enderecos usando geocodificacao externa.',

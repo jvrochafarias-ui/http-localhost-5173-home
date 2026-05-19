@@ -141,7 +141,7 @@ export class GeocodingService {
       let score = 0;
 
       if (candidateMunicipio === municipio) score += 100;
-      else if (display.includes(municipio)) score += 60;
+      else if (!candidateMunicipio && display.includes(municipio)) score += 60;
       else score -= 100;
 
       if (numero && candidateNumber === numero) score += 25;
@@ -158,6 +158,20 @@ export class GeocodingService {
     const best = scored.sort((a, b) => b.score - a.score)[0];
 
     if (!best || best.score < 0) {
+      return undefined;
+    }
+
+    const bestAddress = best.result.address ?? {};
+    const bestMunicipio = this.normalize(
+      bestAddress.city ??
+        bestAddress.town ??
+        bestAddress.village ??
+        bestAddress.municipality ??
+        bestAddress.county ??
+        '',
+    );
+
+    if (municipio && bestMunicipio && bestMunicipio !== municipio) {
       return undefined;
     }
 

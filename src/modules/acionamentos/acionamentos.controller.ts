@@ -42,7 +42,7 @@ export class AcionamentosController {
     @Body() dto: CreateTentativaDto,
     @CurrentUser() user?: CurrentUser,
   ) {
-    return this.acionamentoService.criarTentativa(id, dto, user?.sub);
+    return this.acionamentoService.criarTentativa(id, dto, user?.databaseUserId);
   }
 
   @Post('tentativas/:id/resposta')
@@ -52,7 +52,7 @@ export class AcionamentosController {
     @Body() dto: ResponderTentativaDto,
     @CurrentUser() user?: CurrentUser,
   ) {
-    return this.acionamentoService.responderTentativa(id, dto, user?.sub);
+    return this.acionamentoService.responderTentativa(id, dto, user?.databaseUserId);
   }
 
   @Get('ocorrencias/:id/historico-acionamentos')

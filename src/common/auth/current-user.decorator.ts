@@ -1,11 +1,14 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 export type CurrentUser = {
-  sub: number;
-  matricula: string;
-  nomeUsuario: string;
-  tipoUsuarioId: number;
+  sub: string;
+  email: string;
+  role: 'pm' | 'admin';
+  nome: string;
+  loginAt: string;
+  sessionId: string;
   permissoes: string[];
+  databaseUserId?: number;
 };
 
 export const CurrentUser = createParamDecorator(

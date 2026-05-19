@@ -4,6 +4,7 @@ import { throwSupabaseError } from '../../common/supabase-error.util';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { GeocodingService } from '../geocoding/geocoding.service';
 import { GeocodeEnderecosDto } from './dto/geocode-enderecos.dto';
+import { ResolveMunicipioDto } from './dto/resolve-municipio.dto';
 
 type EnderecoRow = {
   id: number;
@@ -28,6 +29,19 @@ type GeocodeEnderecoFailure = {
   motivo: string;
 };
 
+type EnderecoMunicipioLookupRow = {
+  id: number;
+  logradouro: string | null;
+  numero: string | null;
+  bairro: string | null;
+  id_municipio: number;
+  municipios?: {
+    id?: number | null;
+    nome_municipio?: string | null;
+    uf?: string | null;
+  } | null;
+};
+
 @Injectable()
 export class CadastrosService {
   constructor(
@@ -45,6 +59,55 @@ export class CadastrosService {
         activeOnly: true,
       },
     );
+  }
+
+  async resolverMunicipioPorEndereco(query: ResolveMunicipioDto) {
+    const logradouro = this.normalize(query.logradouro);
+    const numero = this.normalize(query.numero);
+    const bairro = this.normalize(query.bairro);
+
+    const { data, error } = await this.supabase
+      .from('enderecos')
+      .select(
+        'id,logradouro,numero,bairro,id_municipio,municipios(id,nome_municipio,uf)',
+      )
+      .ilike('logradouro', `%${query.logradouro.trim()}%`)
+      .limit(20);
+
+    if (error) {
+      throwSupabaseError(error, 'Erro ao resolver municipio pelo endereco.');
+    }
+
+    const ranked = (((data ?? []) as unknown) as EnderecoMunicipioLookupRow[])
+      .map((item) => ({
+        item,
+        score: this.scoreEnderecoLookup(item, { logradouro, numero, bairro }),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score);
+
+    const best = ranked[0]?.item;
+
+    if (!best?.municipios?.nome_municipio) {
+      return {
+        found: false,
+      };
+    }
+
+    return {
+      found: true,
+      municipio: {
+        id: Number(best.id_municipio),
+        nome_municipio: best.municipios.nome_municipio,
+        uf: best.municipios.uf ?? 'SP',
+      },
+      endereco: {
+        id: Number(best.id),
+        logradouro: best.logradouro,
+        numero: best.numero,
+        bairro: best.bairro,
+      },
+    };
   }
 
   async batalhoes() {
@@ -272,5 +335,35 @@ export class CadastrosService {
 
   private sleep(delayMs: number) {
     return new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+
+  private scoreEnderecoLookup(
+    item: EnderecoMunicipioLookupRow,
+    target: { logradouro: string; numero: string; bairro: string },
+  ) {
+    const logradouro = this.normalize(item.logradouro);
+    const numero = this.normalize(item.numero);
+    const bairro = this.normalize(item.bairro);
+
+    let score = 0;
+
+    if (logradouro === target.logradouro) score += 120;
+    else if (logradouro.includes(target.logradouro) || target.logradouro.includes(logradouro)) {
+      score += 80;
+    }
+
+    if (target.numero && numero === target.numero) score += 40;
+    if (target.bairro && bairro === target.bairro) score += 35;
+    else if (target.bairro && bairro.includes(target.bairro)) score += 20;
+
+    return score;
+  }
+
+  private normalize(value?: string | null) {
+    return (value ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
   }
 }

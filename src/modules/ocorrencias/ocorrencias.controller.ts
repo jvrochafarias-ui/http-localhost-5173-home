@@ -13,7 +13,7 @@ export class OcorrenciasController {
   @Post()
   @ApiCreatedResponse({ description: 'Ocorrencia criada.' })
   create(@Body() dto: CreateOcorrenciaDto, @CurrentUser() user?: CurrentUser) {
-    return this.ocorrenciasService.create(dto, user?.sub);
+    return this.ocorrenciasService.create(dto, user?.databaseUserId);
   }
 
   @Get()
@@ -35,6 +35,6 @@ export class OcorrenciasController {
     @Body() dto: UpdateOcorrenciaDto,
     @CurrentUser() user?: CurrentUser,
   ) {
-    return this.ocorrenciasService.update(id, dto, user?.sub);
+    return this.ocorrenciasService.update(id, dto, user?.databaseUserId);
   }
 }
