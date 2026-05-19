@@ -1,10 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../../infra/supabase/supabase.service';
 import { throwSupabaseError } from '../../common/supabase-error.util';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { GeocodingService } from '../geocoding/geocoding.service';
 import { GeocodeEnderecosDto } from './dto/geocode-enderecos.dto';
 import { ResolveMunicipioDto } from './dto/resolve-municipio.dto';
+import { CreatePatioDto } from './dto/create-patio.dto';
+import { UpdatePatioDto } from './dto/update-patio.dto';
 
 type EnderecoRow = {
   id: number;
@@ -114,18 +116,201 @@ export class CadastrosService {
     return this.list('batalhoes', 'id,nome_batalhao,ativo');
   }
 
-  async patios() {
-    return this.list(
-      'patios',
-      'id,nome_patio,cnpj,status,aceita_acionamento_automatico,id_endereco',
-    );
-  }
-
   async convenios() {
     return this.list(
       'convenios',
-      'id,id_patio,id_municipio,numero_convenio,data_inicio,data_fim,ativo,prioridade',
+      'id,id_patio,id_municipio,ativo,data_inicio,data_fim,prioridade',
     );
+  }
+
+  async patios(search?: string) {
+    const query = this.supabase
+      .from('patios')
+      .select(
+        'id,nome_patio,cnpj,contato_primario,email,status,id_endereco,endereco(id_municipio,municipio(nome_municipio)),convenios(id,ativo,id_municipio,municipio(nome_municipio))',
+      )
+      .order('nome_patio', { ascending: true });
+
+    if (search?.trim()) {
+      query.ilike('nome_patio', `%${search.trim()}%`);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      throwSupabaseError(error, 'Erro ao listar patios.');
+    }
+
+    return ((data as any[]) ?? []).map((patio) => {
+      const convenios: any[] = Array.isArray(patio.convenios) ? patio.convenios : []
+      const activeConvenio = convenios.find((conv) => conv?.ativo === true)
+
+      return {
+        id: Number(patio.id),
+        nome_patio: patio.nome_patio,
+        cnpj: patio.cnpj,
+        contato_primario: patio.contato_primario,
+        email: patio.email,
+        status: patio.status,
+        municipio: patio.endereco?.municipio?.nome_municipio ?? null,
+        convenio: Boolean(activeConvenio),
+        municipio_convenio: activeConvenio?.municipio?.nome_municipio ?? null,
+        id_municipio_convenio: activeConvenio?.id_municipio ? Number(activeConvenio.id_municipio) : undefined,
+        id_endereco: Number(patio.id_endereco),
+      }
+    })
+  }
+
+  async createPatio(dto: CreatePatioDto) {
+    const { data: enderecoData, error: enderecoError } = await this.supabase
+      .from('enderecos')
+      .insert({
+        logradouro: 'Endereco nao informado',
+        id_municipio: dto.id_municipio,
+      })
+      .select('id')
+      .single();
+
+    if (enderecoError) {
+      throwSupabaseError(enderecoError, 'Erro ao criar endereco do patio.');
+    }
+
+    const { data: patioData, error: patioError } = await this.supabase
+      .from('patios')
+      .insert({
+        nome_patio: dto.nome_patio,
+        cnpj: dto.cnpj,
+        contato_primario: dto.contato_primario,
+        email: dto.email,
+        status: dto.status,
+        id_endereco: enderecoData.id,
+      })
+      .select('id')
+      .single();
+
+    if (patioError) {
+      throwSupabaseError(patioError, 'Erro ao criar patio.');
+    }
+
+    if (dto.convenio) {
+      const idMunicipioConvenio = dto.id_municipio_convenio ?? dto.id_municipio;
+      const { error: convenioError } = await this.supabase.from('convenios').insert({
+        id_patio: patioData.id,
+        id_municipio: idMunicipioConvenio,
+        ativo: true,
+        data_inicio: new Date().toISOString().slice(0, 10),
+        prioridade: 1,
+      });
+
+      if (convenioError) {
+        throwSupabaseError(convenioError, 'Erro ao criar convenio do patio.');
+      }
+    }
+
+    return this.findPatioById(patioData.id);
+  }
+
+  async updatePatio(id: number, dto: UpdatePatioDto) {
+    const patio = await this.findPatioById(id);
+    if (!patio) {
+      throw new NotFoundException('Patio nao encontrado.');
+    }
+
+    if (dto.id_municipio) {
+      const { error: updateEnderecoError } = await this.supabase
+        .from('enderecos')
+        .update({ id_municipio: dto.id_municipio })
+        .eq('id', patio.id_endereco);
+
+      if (updateEnderecoError) {
+        throwSupabaseError(updateEnderecoError, 'Erro ao atualizar municipio do endereco.');
+      }
+    }
+
+    const updatePayload: any = {};
+    if (dto.nome_patio !== undefined) updatePayload.nome_patio = dto.nome_patio;
+    if (dto.cnpj !== undefined) updatePayload.cnpj = dto.cnpj;
+    if (dto.contato_primario !== undefined)
+      updatePayload.contato_primario = dto.contato_primario;
+    if (dto.email !== undefined) updatePayload.email = dto.email;
+    if (dto.status !== undefined) updatePayload.status = dto.status;
+
+    if (Object.keys(updatePayload).length) {
+      const { error: updatePatioError } = await this.supabase
+        .from('patios')
+        .update(updatePayload)
+        .eq('id', id);
+
+      if (updatePatioError) {
+        throwSupabaseError(updatePatioError, 'Erro ao atualizar patio.');
+      }
+    }
+
+    if (dto.convenio !== undefined || dto.id_municipio_convenio !== undefined) {
+      const { data: existing, error: existingError } = await this.supabase
+        .from('convenios')
+        .select('id,id_municipio,ativo')
+        .eq('id_patio', id)
+        .eq('ativo', true);
+
+      if (existingError) {
+        throwSupabaseError(existingError, 'Erro ao buscar convenio existente.');
+      }
+
+      const idMunicipioConvenio = dto.id_municipio_convenio ?? dto.id_municipio ?? patio.id_municipio;
+
+      if (dto.convenio === false) {
+        const { error: convenioUpdateError } = await this.supabase
+          .from('convenios')
+          .update({ ativo: false })
+          .eq('id_patio', id)
+          .eq('ativo', true);
+
+        if (convenioUpdateError) {
+          throwSupabaseError(convenioUpdateError, 'Erro ao desativar convenio.');
+        }
+      } else {
+        if (existing?.length) {
+          const { error: convenioUpdateError } = await this.supabase
+            .from('convenios')
+            .update({ id_municipio: idMunicipioConvenio })
+            .eq('id_patio', id)
+            .eq('ativo', true);
+
+          if (convenioUpdateError) {
+            throwSupabaseError(convenioUpdateError, 'Erro ao atualizar convenio.');
+          }
+        } else if (dto.convenio) {
+          const { error: convenioInsertError } = await this.supabase.from('convenios').insert({
+            id_patio: id,
+            id_municipio: idMunicipioConvenio,
+            ativo: true,
+            data_inicio: new Date().toISOString().slice(0, 10),
+            prioridade: 1,
+          });
+
+          if (convenioInsertError) {
+            throwSupabaseError(convenioInsertError, 'Erro ao ativar convenio.');
+          }
+        }
+      }
+    }
+
+    return this.findPatioById(id);
+  }
+
+  async deletePatio(id: number) {
+    const patio = await this.findPatioById(id);
+    if (!patio) {
+      throw new NotFoundException('Patio nao encontrado.');
+    }
+
+    const { error: deleteError } = await this.supabase.from('patios').delete().eq('id', id);
+    if (deleteError) {
+      throwSupabaseError(deleteError, 'Erro ao remover patio.');
+    }
+
+    return { success: true };
   }
 
   async acts() {
@@ -133,6 +318,43 @@ export class CadastrosService {
       'acordos_cooperacao_tecnica',
       'id,id_municipio_origem,id_municipio_destino,numero_instrumento,data_inicio,data_fim,ativo',
     );
+  }
+
+  private async findPatioById(id: number) {
+    const { data, error } = await this.supabase
+      .from('patios')
+      .select(
+        'id,nome_patio,cnpj,contato_primario,email,status,id_endereco,endereco(id_municipio,municipio(nome_municipio)),convenios(id,ativo,id_municipio,municipio(nome_municipio))',
+      )
+      .eq('id', id)
+      .single();
+
+    if (error && error.code !== 'PGRST116') {
+      throwSupabaseError(error, 'Erro ao buscar patio.');
+    }
+
+    if (!data) {
+      return null;
+    }
+
+    const endereco = Array.isArray(data.endereco) ? data.endereco[0] : data.endereco;
+    const convenios: any[] = Array.isArray(data.convenios) ? data.convenios : []
+    const activeConvenio = convenios.find((conv) => conv?.ativo === true)
+
+    return {
+      id: Number(data.id),
+      nome_patio: data.nome_patio,
+      cnpj: data.cnpj,
+      contato_primario: data.contato_primario,
+      email: data.email,
+      status: data.status,
+      municipio: endereco?.municipio?.nome_municipio ?? null,
+      id_municipio: Number(endereco?.id_municipio ?? 0),
+      convenio: Boolean(activeConvenio),
+      municipio_convenio: activeConvenio?.municipio?.nome_municipio ?? null,
+      id_municipio_convenio: activeConvenio?.id_municipio ? Number(activeConvenio.id_municipio) : undefined,
+      id_endereco: Number(data.id_endereco),
+    };
   }
 
   async geocodeEnderecos(dto: GeocodeEnderecosDto = {}) {

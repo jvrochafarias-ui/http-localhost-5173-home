@@ -15,6 +15,7 @@ export type EligiblePatio = {
   idPatio: number;
   nomePatio: string;
   municipio?: string;
+  contatoPrimario?: string | null;
   criterio: 'CONVENIO' | 'ACT' | 'RAIO';
   prioridadeCriterio: number;
   motivoElegibilidade: string;

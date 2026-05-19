@@ -45,6 +45,7 @@ type Elegivel = {
   idPatio: number
   nomePatio: string
   municipio?: string
+  contatoPrimario?: string | null
   criterio: 'CONVENIO' | 'ACT' | 'RAIO'
   motivoElegibilidade: string
   distanciaKm: number | null
@@ -880,6 +881,7 @@ function HomePage() {
                   <h4>{patio.nomePatio}</h4>
                   <p>
                     {patio.municipio ?? 'Municipio nao informado'} | {patio.criterio}
+                    {patio.contatoPrimario ? <> | {patio.contatoPrimario}</> : null}
                   </p>
                 </div>
                 <div className="metric">

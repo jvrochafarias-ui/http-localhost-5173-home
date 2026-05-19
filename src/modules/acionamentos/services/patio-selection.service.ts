@@ -17,6 +17,7 @@ type PatioRecord = {
   status: string;
   aceita_acionamento_automatico: boolean;
   id_endereco: number;
+  contato_primario?: string | null;
 };
 
 type EnderecoRecord = {
@@ -168,7 +169,7 @@ export class PatioSelectionService {
 
     const { data: patios, error } = await this.supabase
       .from('patios')
-      .select('id,nome_patio,status,aceita_acionamento_automatico,id_endereco')
+      .select('id,nome_patio,status,aceita_acionamento_automatico,id_endereco,contato_primario')
       .eq('status', 'ATIVO')
       .eq('aceita_acionamento_automatico', true);
 
@@ -201,7 +202,7 @@ export class PatioSelectionService {
 
     const { data: patios, error } = await this.supabase
       .from('patios')
-      .select('id,nome_patio,status,aceita_acionamento_automatico,id_endereco')
+      .select('id,nome_patio,status,aceita_acionamento_automatico,id_endereco,contato_primario')
       .in('id', patioIds)
       .eq('status', 'ATIVO')
       .eq('aceita_acionamento_automatico', true);
@@ -230,6 +231,7 @@ export class PatioSelectionService {
         idPatio: Number(patio.id),
         nomePatio: patio.nome_patio,
         municipio: endereco?.municipios?.nome_municipio,
+        contatoPrimario: (patio as any).contato_primario ?? null,
         criterio,
         prioridadeCriterio: criterio === 'CONVENIO' ? 1 : criterio === 'ACT' ? 2 : 3,
         motivoElegibilidade: motivo,

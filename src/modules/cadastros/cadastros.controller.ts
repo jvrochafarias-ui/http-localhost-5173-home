@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
-import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CadastrosService } from './cadastros.service';
 import { RequireRoles } from '../../common/auth/roles.decorator';
 import { GeocodeEnderecosDto } from './dto/geocode-enderecos.dto';
 import { ResolveMunicipioDto } from './dto/resolve-municipio.dto';
-import { Query } from '@nestjs/common';
+import { CreatePatioDto } from './dto/create-patio.dto';
+import { UpdatePatioDto } from './dto/update-patio.dto';
 
 @ApiTags('cadastros')
 @Controller('cadastros')
@@ -33,8 +34,29 @@ export class CadastrosController {
 
   @Get('patios')
   @ApiOkResponse({ description: 'Lista patios.' })
-  patios() {
-    return this.cadastrosService.patios();
+  patios(@Query('search') search?: string) {
+    return this.cadastrosService.patios(search);
+  }
+
+  @Post('patios')
+  @RequireRoles('admin')
+  @ApiCreatedResponse({ description: 'Cria um novo patio.' })
+  createPatio(@Body() dto: CreatePatioDto) {
+    return this.cadastrosService.createPatio(dto);
+  }
+
+  @Patch('patios/:id')
+  @RequireRoles('admin')
+  @ApiOkResponse({ description: 'Atualiza um patio existente.' })
+  updatePatio(@Param('id') id: string, @Body() dto: UpdatePatioDto) {
+    return this.cadastrosService.updatePatio(Number(id), dto);
+  }
+
+  @Delete('patios/:id')
+  @RequireRoles('admin')
+  @ApiOkResponse({ description: 'Remove um patio do banco.' })
+  deletePatio(@Param('id') id: string) {
+    return this.cadastrosService.deletePatio(Number(id));
   }
 
   @Get('convenios')
